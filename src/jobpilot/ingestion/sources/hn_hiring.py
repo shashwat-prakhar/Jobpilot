@@ -1,0 +1,151 @@
+"""Hacker News 'Who is hiring?' job ingestion source via Algolia HN Search API."""
+
+import re
+from collections.abc import Iterable
+from datetime import UTC, datetime
+
+import httpx
+
+from jobpilot.config import get_settings
+from jobpilot.ingestion.normalize import strip_html
+from jobpilot.ingestion.sources.base import Source
+from jobpilot.logging import get_logger
+from jobpilot.schemas.job import RawJob
+
+logger = get_logger(__name__)
+
+
+class HNHiringSource(Source):
+    """
+    Fetches job postings from the monthly Hacker News 'Ask HN: Who is hiring?' thread
+    via the public Algolia HN Search API.
+    """
+
+    def __init__(self, api_url: str | None = None) -> None:
+        settings = get_settings()
+        self.api_url = api_url or settings.hn_algolia_api_url
+
+    @property
+    def name(self) -> str:
+        return "hn_hiring"
+
+    def _get_latest_thread_id(self, client: httpx.Client) -> int | None:
+        """Find the story ID of the most recent 'Ask HN: Who is hiring?' post."""
+        search_url = f"{self.api_url}/search"
+        params = {
+            "query": "Ask HN: Who is hiring?",
+            "tags": "story,author_whoishiring",
+            "hitsPerPage": 5,
+        }
+        try:
+            resp = client.get(search_url, params=params)
+            resp.raise_for_status()
+            data = resp.json()
+            hits = data.get("hits", [])
+            for hit in hits:
+                title = hit.get("title", "")
+                if "who is hiring?" in title.lower():
+                    story_id = hit.get("objectID")
+                    if story_id:
+                        return int(story_id)
+        except Exception as exc:
+            logger.error("hn_search_thread_failed", error=str(exc))
+        return None
+
+    def fetch(self, limit: int | None = None) -> Iterable[RawJob]:
+        """
+        Fetch top-level comments representing job openings from the latest thread.
+        Treats all retrieved fields strictly as untrusted data.
+        """
+        headers = {
+            "User-Agent": "JobPilot/0.1.0 (Job Matching Research Project; contact@jobpilot.local)",
+            "Accept": "application/json",
+        }
+
+        try:
+            with httpx.Client(timeout=30.0, headers=headers, follow_redirects=True) as client:
+                story_id = self._get_latest_thread_id(client)
+                if not story_id:
+                    logger.warning("hn_hiring_no_thread_found")
+                    return
+
+                logger.info("hn_hiring_thread_found", story_id=story_id)
+                # Query comments for this specific story
+                comments_url = f"{self.api_url}/search"
+                page = 0
+                count = 0
+                max_hits_per_page = 50
+
+                while True:
+                    params = {
+                        "tags": f"comment,story_{story_id}",
+                        "hitsPerPage": max_hits_per_page,
+                        "page": page,
+                    }
+                    resp = client.get(comments_url, params=params)
+                    resp.raise_for_status()
+                    data = resp.json()
+                    hits = data.get("hits", [])
+                    if not hits:
+                        break
+
+                    for hit in hits:
+                        comment_id = str(hit.get("objectID") or "")
+                        # Top-level comments have parent_id equal to the story_id
+                        parent_id = hit.get("parent_id")
+                        if parent_id != story_id:
+                            continue
+
+                        raw_html = hit.get("comment_text") or ""
+                        if not raw_html:
+                            continue
+
+                        clean_text = strip_html(raw_html)
+                        if len(clean_text) < 50:
+                            # Skip low-content noise/meta comments
+                            continue
+
+                        # Extract metadata heuristics from the first line
+                        lines = [ln.strip() for ln in clean_text.splitlines() if ln.strip()]
+                        first_line = lines[0] if lines else ""
+
+                        # First line on HN hiring typically formatted: "Company | Title | Location | Remote"
+                        parts = [p.strip() for p in re.split(r"[|;•]", first_line) if p.strip()]
+                        company = parts[0] if parts else "HN Hiring Company"
+                        title = parts[1] if len(parts) > 1 else "Software Engineer"
+                        location = parts[2] if len(parts) > 2 else "Remote / See description"
+
+                        created_at = datetime.now(UTC)
+                        created_at_i = hit.get("created_at_i")
+                        if isinstance(created_at_i, (int, float)):
+                            try:
+                                created_at = datetime.fromtimestamp(created_at_i, tz=UTC)
+                            except (ValueError, OSError):
+                                pass
+
+                        url = f"https://news.ycombinator.com/item?id={comment_id}"
+
+                        yield RawJob(
+                            source=self.name,
+                            source_id=comment_id,
+                            url=url,
+                            title=title,
+                            company=company,
+                            location=location,
+                            description=clean_text,
+                            posted_at=created_at,
+                            raw_payload={"story_id": story_id, "by": hit.get("author")},
+                        )
+
+                        count += 1
+                        if limit is not None and count >= limit:
+                            return
+
+                    nb_pages = data.get("nbPages", 0)
+                    page += 1
+                    if page >= nb_pages:
+                        break
+
+        except Exception as exc:
+            logger.error("hn_hiring_fetch_failed", error=str(exc))
+            return
