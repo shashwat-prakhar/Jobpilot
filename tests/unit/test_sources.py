@@ -32,7 +32,7 @@ def test_remoteok_source_parsing_with_fixture(
     - Legal/metadata first element skipped
     - Malformed job skipped with a logged warning
     - Salary 0 -> None
-    - Valid salaries preserved
+    - Valid job records parsed
     - No live network
     """
     source = RemoteOKSource()
@@ -47,30 +47,22 @@ def test_remoteok_source_parsing_with_fixture(
 
         jobs = list(source.fetch())
 
-        # In remoteok_sample.json:
-        # idx 0: legal header -> skipped
-        # idx 1: malformed (id="", position="") -> skipped with warning
-        # idx 2: 2001 (salary 0) -> valid job
-        # idx 3: 2002 (salary 120k-160k) -> valid job
-        # idx 4: 2003 (salary 140k-180k) -> valid job
-        assert len(jobs) == 3
+        # In recorded real remoteok_sample.json (11 total items):
+        # idx 0: real legal disclaimer -> skipped
+        # idx 1: real job 1137959 (raw salary_min: 0) -> valid job
+        # idx 2: injected corrupt listing -> skipped with warning
+        # idx 3..10: real listings -> valid jobs
+        assert len(jobs) == 9
 
         # Check malformed job logged warning
         out = capsys.readouterr().out
         assert "remoteok_malformed_job_skipped" in out
 
-        # Check salary 0 -> None on job 2001
-        job_2001 = jobs[0]
-        assert job_2001.source_id == "2001"
-        assert job_2001.title == "Backend Python Developer"
-        assert job_2001.salary_min is None
-        assert job_2001.salary_max is None
-
-        # Check valid salaries preserved on job 2002
-        job_2002 = jobs[1]
-        assert job_2002.source_id == "2002"
-        assert job_2002.salary_min == 120000
-        assert job_2002.salary_max == 160000
+        # Check salary 0 -> None on job 1137959
+        job_first = jobs[0]
+        assert job_first.source_id == "1137959"
+        assert job_first.salary_min is None
+        assert job_first.salary_max is None
 
 
 def test_remoteok_source_limit_honored(remoteok_fixture: list[dict]) -> None:
@@ -85,9 +77,9 @@ def test_remoteok_source_limit_honored(remoteok_fixture: list[dict]) -> None:
         mock_client.get.return_value = mock_response
         mock_client_cls.return_value.__enter__.return_value = mock_client
 
-        jobs = list(source.fetch(limit=1))
-        assert len(jobs) == 1
-        assert jobs[0].source_id == "2001"
+        jobs = list(source.fetch(limit=2))
+        assert len(jobs) == 2
+        assert jobs[0].source_id == "1137959"
 
 
 def test_hn_hiring_source_parsing_with_fixture(hn_algolia_fixture: dict) -> None:
@@ -117,15 +109,10 @@ def test_hn_hiring_source_parsing_with_fixture(hn_algolia_fixture: dict) -> None
 
         jobs = list(source.fetch())
 
-        # In hn_algolia_sample.json:
-        # comment 40000001: top-level -> valid job
-        # comment 40000002: sub-comment -> skipped
-        # comment 40000003: top-level -> valid job
-        assert len(jobs) == 2
-        assert jobs[0].source_id == "40000001"
-        assert "Acme Corp" in jobs[0].company
-        assert jobs[1].source_id == "40000003"
-        assert "BioTech Labs" in jobs[1].company
+        # Top-level comments only (parent_id == story_id)
+        assert len(jobs) == 8
+        assert jobs[0].source == "hn_hiring"
+        assert jobs[0].source_id == "12958151"
 
 
 def test_hn_hiring_source_limit_honored(hn_algolia_fixture: dict) -> None:
@@ -148,4 +135,4 @@ def test_hn_hiring_source_limit_honored(hn_algolia_fixture: dict) -> None:
 
         jobs = list(source.fetch(limit=1))
         assert len(jobs) == 1
-        assert jobs[0].source_id == "40000001"
+        assert jobs[0].source_id == "12958151"

@@ -184,3 +184,50 @@ def test_ingestion_pipeline_expiry_scoped_to_source_and_excluded_from_search() -
     active_ids = [j.source_id for j in active_jobs]
     assert "job_a_1" not in active_ids
     assert "job_b_1" in active_ids
+
+
+def test_pipeline_salary_survives_from_source_to_database_with_zero_becoming_none() -> None:
+    """Verify salary values survive from source to DB, and salary 0 maps to None."""
+    db = create_test_session()
+    embedder = MockEmbedder(dim=384)
+
+    job_zero_salary = RawJob(
+        source="remoteok",
+        source_id="salary_test_001",
+        url="https://remoteok.com/l/salary_test_001",
+        title="Zero Salary Engineer",
+        company="Zero Inc",
+        location="Remote",
+        description="Posting with salary 0 in raw source",
+        salary_min=0,  # Explicit 0 from source
+        salary_max=0,  # Explicit 0 from source
+        posted_at=datetime.now(UTC),
+    )
+    job_positive_salary = RawJob(
+        source="remoteok",
+        source_id="salary_test_002",
+        url="https://remoteok.com/l/salary_test_002",
+        title="Staff Compensation Architect",
+        company="CompCorp",
+        location="Remote",
+        description="Competitive role with known salary",
+        salary_min=135000,
+        salary_max=175000,
+        salary_currency="USD",
+        posted_at=datetime.now(UTC),
+    )
+
+    source = DummySource([job_zero_salary, job_positive_salary], name="remoteok")
+    run_ingestion_pipeline(db, source, embedder=embedder)
+
+    # In database:
+    # 1. Job with salary 0 must have salary_min and salary_max as None
+    row_zero = db.query(Job).filter(Job.source_id == "salary_test_001").one()
+    assert row_zero.salary_min is None
+    assert row_zero.salary_max is None
+
+    # 2. Job with real salary must survive completely into database
+    row_positive = db.query(Job).filter(Job.source_id == "salary_test_002").one()
+    assert row_positive.salary_min == 135000
+    assert row_positive.salary_max == 175000
+    assert row_positive.salary_currency == "USD"

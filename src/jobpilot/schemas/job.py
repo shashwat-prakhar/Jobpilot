@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 SeniorityLevel = Literal["intern", "junior", "mid", "senior", "staff", "lead", "unknown"]
 JobStatus = Literal["active", "expired"]
@@ -26,6 +26,15 @@ class RawJob(BaseModel):
     posted_at: datetime | None = None
     raw_payload: dict[str, object] = Field(default_factory=dict)
 
+    @field_validator("salary_min", "salary_max", mode="before")
+    @classmethod
+    def sanitize_salary_zero_to_none(cls, v: object) -> int | None:
+        if v is None:
+            return None
+        if isinstance(v, (int, float)):
+            return int(v) if v > 0 else None
+        return None
+
 
 class JobExtraction(BaseModel):
     """Structured extraction parsed from raw job posting."""
@@ -41,6 +50,15 @@ class JobExtraction(BaseModel):
     salary_currency: str | None = None
     is_remote: bool = False
     country: str | None = None
+
+    @field_validator("salary_min", "salary_max", mode="before")
+    @classmethod
+    def sanitize_salary_zero_to_none(cls, v: object) -> int | None:
+        if v is None:
+            return None
+        if isinstance(v, (int, float)):
+            return int(v) if v > 0 else None
+        return None
 
 
 class JobBase(BaseModel):
@@ -64,6 +82,15 @@ class JobBase(BaseModel):
     description: str
     status: JobStatus = "active"
     posted_at: datetime
+
+    @field_validator("salary_min", "salary_max", mode="before")
+    @classmethod
+    def sanitize_salary_zero_to_none(cls, v: object) -> int | None:
+        if v is None:
+            return None
+        if isinstance(v, (int, float)):
+            return int(v) if v > 0 else None
+        return None
 
 
 class JobCreate(JobBase):
