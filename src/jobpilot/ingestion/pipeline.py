@@ -98,9 +98,13 @@ def run_ingestion_pipeline(
                     skills=extracted.skills,
                     must_haves=extracted.must_haves,
                     nice_to_haves=extracted.nice_to_haves,
-                    salary_min=extracted.salary_min,
-                    salary_max=extracted.salary_max,
-                    salary_currency=extracted.salary_currency,
+                    salary_min=extracted.salary_min
+                    if extracted.salary_min is not None
+                    else raw.salary_min,
+                    salary_max=extracted.salary_max
+                    if extracted.salary_max is not None
+                    else raw.salary_max,
+                    salary_currency=extracted.salary_currency or raw.salary_currency,
                     description=clean_desc,
                     content_hash=content_hash,
                     embedding=vector,

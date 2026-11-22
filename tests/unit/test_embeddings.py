@@ -2,7 +2,13 @@
 
 import math
 
-from jobpilot.embeddings.local import MockEmbedder, get_embedder
+import pytest
+
+from jobpilot.config import get_settings
+from jobpilot.embeddings.local import (
+    MockEmbedder,
+    get_embedder,
+)
 
 
 def cosine_similarity(v1: list[float], v2: list[float]) -> float:
@@ -32,6 +38,43 @@ def test_mock_embedder_deterministic() -> None:
     v1 = embedder.embed_query("Distributed systems architect")
     v2 = embedder.embed_query("Distributed systems architect")
     assert v1 == v2
+
+
+def test_mock_embedder_query_vs_texts_prefix_difference() -> None:
+    """embed_query applies BGE prefix while embed_texts does not, yielding distinct vectors."""
+    embedder = MockEmbedder(dim=384)
+    sample_text = "Senior Backend Python Developer"
+
+    query_vec = embedder.embed_query(sample_text)
+    doc_vec = embedder.embed_texts([sample_text])[0]
+
+    assert query_vec != doc_vec, "embed_query and embed_texts must differ for identical strings"
+
+
+def test_mock_embedder_call_count_tracking() -> None:
+    embedder = MockEmbedder(dim=384)
+    assert embedder.call_count == 0
+    embedder.embed_query("search query")
+    assert embedder.call_count == 1
+    embedder.embed_texts(["doc1", "doc2", "doc3"])
+    assert embedder.call_count == 4
+
+
+def test_mock_embedder_refused_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mock embedder must raise RuntimeError when ENV=prod or environment=production."""
+    monkeypatch.setenv("ENV", "production")
+    get_settings.cache_clear()
+
+    with pytest.raises(RuntimeError, match="strictly forbidden in production"):
+        MockEmbedder()
+
+    with pytest.raises(RuntimeError, match="strictly forbidden in production"):
+        get_embedder(mock=True)
+
+    monkeypatch.setenv("ENV", "prod")
+    get_settings.cache_clear()
+    with pytest.raises(RuntimeError, match="strictly forbidden in production"):
+        MockEmbedder()
 
 
 def test_mock_embedder_batch() -> None:

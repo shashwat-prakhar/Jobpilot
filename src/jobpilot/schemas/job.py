@@ -20,6 +20,9 @@ class RawJob(BaseModel):
     company: str
     location: str = ""
     description: str
+    salary_min: int | None = None
+    salary_max: int | None = None
+    salary_currency: str | None = None
     posted_at: datetime | None = None
     raw_payload: dict[str, object] = Field(default_factory=dict)
 

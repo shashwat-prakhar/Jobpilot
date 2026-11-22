@@ -12,7 +12,7 @@ class ProfileBase(BaseModel):
     """Base profile attributes."""
 
     skills: list[str] = Field(default_factory=list)
-    years_experience: int = 0
+    years_experience: int = Field(default=0, ge=0)
     target_titles: list[str] = Field(default_factory=list)
     locations: list[str] = Field(default_factory=list)
     remote_pref: RemotePreference = "any"
@@ -27,7 +27,7 @@ class ProfileUpdate(BaseModel):
     """Schema for updating/patching profile attributes."""
 
     skills: list[str] | None = None
-    years_experience: int | None = None
+    years_experience: int | None = Field(default=None, ge=0)
     target_titles: list[str] | None = None
     locations: list[str] | None = None
     remote_pref: RemotePreference | None = None

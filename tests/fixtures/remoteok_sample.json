@@ -1,0 +1,47 @@
+[
+  {
+    "legal": "Remote OK is a registered trademark. All rights reserved. Do not scrape without permission.",
+    "url": "https://remoteok.com"
+  },
+  {
+    "id": "",
+    "position": "",
+    "company": "Missing ID and Position Corp"
+  },
+  {
+    "id": "2001",
+    "position": "Backend Python Developer",
+    "company": "DataFlow Systems",
+    "location": "Remote, Worldwide",
+    "description": "<p>Develop fast microservices using Python 3.11, FastAPI, and PostgreSQL.</p>",
+    "url": "https://remoteok.com/l/2001?utm_source=feed&ref=newsletter",
+    "date": 1700000000,
+    "tags": ["python", "fastapi", "postgresql"],
+    "salary_min": 0,
+    "salary_max": 0
+  },
+  {
+    "id": "2002",
+    "position": "Frontend React Engineer",
+    "company": "PixelCraft UI",
+    "location": "Remote, EU or US",
+    "description": "<p>Build interactive dashboards with React, Next.js, and TypeScript.</p>",
+    "url": "https://remoteok.com/l/2002",
+    "date": "2024-01-15T12:00:00Z",
+    "tags": ["react", "typescript", "nextjs"],
+    "salary_min": 120000,
+    "salary_max": 160000
+  },
+  {
+    "id": "2003",
+    "position": "DevOps / Platform Engineer",
+    "company": "CloudNative",
+    "location": "Remote",
+    "description": "Maintain Kubernetes clusters, Terraform modules, and CI/CD pipelines.",
+    "url": "https://remoteok.com/l/2003",
+    "date": 1700500000,
+    "tags": ["kubernetes", "terraform", "docker", "aws"],
+    "salary_min": 140000,
+    "salary_max": 180000
+  }
+]

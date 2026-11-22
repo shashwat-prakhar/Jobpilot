@@ -25,8 +25,7 @@ class RemoteOKSource(Source):
         return "remoteok"
 
     def fetch(self, limit: int | None = None) -> Iterable[RawJob]:
-        """
-        Fetch postings from RemoteOK.
+        """Fetch postings from RemoteOK.
 
         Treats all retrieved fields strictly as untrusted data.
         """
@@ -50,14 +49,30 @@ class RemoteOKSource(Source):
             return []
 
         count = 0
-        for item in data:
+        for idx, item in enumerate(data):
             if not isinstance(item, dict):
                 continue
 
-            # First item in RemoteOK is often a metadata/legal disclaimer object
-            job_id = str(item.get("id") or "")
-            position = str(item.get("position") or "")
+            # First item in RemoteOK is a legal disclaimer / metadata header object
+            if idx == 0 and ("legal" in item or item.get("id") is None):
+                continue
+
+            # If any item has explicit legal disclaimer tag, skip without warning
+            if "legal" in item:
+                continue
+
+            job_id = str(item.get("id") or "").strip()
+            position = str(item.get("position") or "").strip()
+
+            # Malformed job missing id or position -> skip with warning
             if not job_id or not position:
+                logger.warning(
+                    "remoteok_malformed_job_skipped",
+                    index=idx,
+                    job_id=job_id,
+                    position=position,
+                    item_keys=list(item.keys()),
+                )
                 continue
 
             # Extract fields safely as untrusted data
@@ -85,6 +100,21 @@ class RemoteOKSource(Source):
             else:
                 raw_tags = []
 
+            # Handle salaries: 0 or negative values must be converted to None
+            raw_salary_min = item.get("salary_min")
+            raw_salary_max = item.get("salary_max")
+            salary_min = (
+                int(raw_salary_min)
+                if isinstance(raw_salary_min, (int, float)) and raw_salary_min > 0
+                else None
+            )
+            salary_max = (
+                int(raw_salary_max)
+                if isinstance(raw_salary_max, (int, float)) and raw_salary_max > 0
+                else None
+            )
+            salary_currency = "USD" if (salary_min or salary_max) else None
+
             yield RawJob(
                 source=self.name,
                 source_id=job_id,
@@ -93,8 +123,11 @@ class RemoteOKSource(Source):
                 company=company,
                 location=location,
                 description=description,
+                salary_min=salary_min,
+                salary_max=salary_max,
+                salary_currency=salary_currency,
                 posted_at=posted_at,
-                raw_payload={"tags": raw_tags},
+                raw_payload={"tags": raw_tags, "salary_min": salary_min, "salary_max": salary_max},
             )
 
             count += 1

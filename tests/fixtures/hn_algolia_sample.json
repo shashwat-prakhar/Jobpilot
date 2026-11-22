@@ -1,0 +1,37 @@
+{
+  "thread_search": {
+    "hits": [
+      {
+        "objectID": "39999999",
+        "title": "Ask HN: Who is hiring? (November 2026)",
+        "author": "whoishiring"
+      }
+    ]
+  },
+  "comments": {
+    "nbPages": 1,
+    "hits": [
+      {
+        "objectID": "40000001",
+        "parent_id": 39999999,
+        "author": "founder_alice",
+        "created_at_i": 1700000500,
+        "comment_text": "<p>Acme Corp | Staff Infrastructure Engineer | Remote (Global) | Full-time</p><p>We build distributed systems in Go, Rust, and PostgreSQL. Competitive salary and equity.</p>"
+      },
+      {
+        "objectID": "40000002",
+        "parent_id": 40000001,
+        "author": "applicant_bob",
+        "created_at_i": 1700000600,
+        "comment_text": "<p>Do you sponsor remote candidates from APAC?</p>"
+      },
+      {
+        "objectID": "40000003",
+        "parent_id": 39999999,
+        "author": "founder_carol",
+        "created_at_i": 1700000700,
+        "comment_text": "<p>BioTech Labs | Senior Python ML Engineer | Boston / Remote | $150k-$200k</p><p>PyTorch, transformers, and FastAPI for drug discovery platform.</p>"
+      }
+    ]
+  }
+}

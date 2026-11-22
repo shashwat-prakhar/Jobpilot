@@ -32,7 +32,17 @@ def test_compute_content_hash_deterministic() -> None:
     assert len(h1) == 64
 
 
-def test_compute_content_hash_different() -> None:
-    h1 = compute_content_hash("Backend Engineer", "Acme", "Python")
-    h2 = compute_content_hash("Frontend Engineer", "Acme", "React")
-    assert h1 != h2
+def test_compute_content_hash_any_field_change_alters_hash() -> None:
+    base_title = "Backend Engineer"
+    base_company = "Acme Corp"
+    base_desc = "Build robust APIs in Python."
+    base_hash = compute_content_hash(base_title, base_company, base_desc)
+
+    # 1. Title change alters hash
+    assert compute_content_hash("Frontend Engineer", base_company, base_desc) != base_hash
+
+    # 2. Company change alters hash
+    assert compute_content_hash(base_title, "Beta Corp", base_desc) != base_hash
+
+    # 3. Description change alters hash
+    assert compute_content_hash(base_title, base_company, "Different description") != base_hash

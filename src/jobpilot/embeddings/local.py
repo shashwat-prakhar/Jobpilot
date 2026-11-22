@@ -10,24 +10,29 @@ from jobpilot.logging import get_logger
 
 logger = get_logger(__name__)
 
+BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
+
 
 class MockEmbedder(Embedder):
-    """Deterministic, zero-download embedder for unit tests and offline development."""
+    """Deterministic, zero-download embedder for unit tests and offline development.
+
+    Strictly refused in production runtime (ENV=prod).
+    """
 
     def __init__(self, dim: int = 384) -> None:
+        settings = get_settings()
+        if settings.is_production:
+            raise RuntimeError("MockEmbedder is strictly forbidden in production (ENV=prod).")
         self._dim = dim
+        self.call_count = 0
 
     @property
     def dimension(self) -> int:
         return self._dim
 
-    def embed_texts(self, texts: list[str]) -> list[list[float]]:
-        return [self.embed_query(t) for t in texts]
-
-    def embed_query(self, query: str) -> list[float]:
+    def _embed_raw(self, text: str) -> list[float]:
         # Generate a deterministic, normalized vector from sha256 hash of text
-        h = hashlib.sha256(query.encode("utf-8")).digest()
-        # Seed values from hash bytes
+        h = hashlib.sha256(text.encode("utf-8")).digest()
         raw_vals: list[float] = []
         for i in range(self._dim):
             byte_val = h[i % len(h)]
@@ -37,9 +42,19 @@ class MockEmbedder(Embedder):
         norm = math.sqrt(sum(x * x for x in raw_vals)) or 1.0
         return [x / norm for x in raw_vals]
 
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        self.call_count += len(texts)
+        return [self._embed_raw(t) for t in texts]
+
+    def embed_query(self, query: str) -> list[float]:
+        self.call_count += 1
+        # BGE models apply a query instruction prefix; documents/passages do not.
+        prefixed_query = f"{BGE_QUERY_PREFIX}{query}"
+        return self._embed_raw(prefixed_query)
+
 
 class SentenceTransformerEmbedder(Embedder):
-    """Local SentenceTransformer embedding model."""
+    """Local SentenceTransformer embedding model using BAAI/bge-small-en-v1.5."""
 
     def __init__(self, model_name: str | None = None) -> None:
         settings = get_settings()
@@ -74,12 +89,17 @@ class SentenceTransformerEmbedder(Embedder):
 
     def embed_query(self, query: str) -> list[float]:
         model = self._load_model()
-        embedding = model.encode(query, normalize_embeddings=True)
+        prefixed_query = f"{BGE_QUERY_PREFIX}{query}"
+        embedding = model.encode(prefixed_query, normalize_embeddings=True)
         return embedding.tolist()
 
 
 def get_embedder(mock: bool = False) -> Embedder:
     """Factory returning configured embedder instance."""
-    if mock:
+    settings = get_settings()
+    use_mock = mock or settings.embedder_mode == "mock"
+    if use_mock:
+        if settings.is_production:
+            raise RuntimeError("MockEmbedder is strictly forbidden in production (ENV=prod).")
         return MockEmbedder()
     return SentenceTransformerEmbedder()

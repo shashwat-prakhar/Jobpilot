@@ -1,9 +1,9 @@
-"""Unit tests for the ingestion pipeline verifying idempotency, updates, and expiry."""
+"""Unit tests for the ingestion pipeline verifying idempotency, embedder call counts, and expiry."""
 
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from jobpilot.db.models import Base, Job
@@ -16,12 +16,13 @@ from jobpilot.schemas.job import RawJob
 class DummySource(Source):
     """Test source returning configurable mock jobs."""
 
-    def __init__(self, jobs: list[RawJob]) -> None:
+    def __init__(self, jobs: list[RawJob], name: str = "dummy_source") -> None:
         self._jobs = jobs
+        self._name = name
 
     @property
     def name(self) -> str:
-        return "dummy_source"
+        return self._name
 
     def fetch(self, limit: int | None = None) -> Iterable[RawJob]:
         if limit is not None:
@@ -36,7 +37,7 @@ def create_test_session():
     return Session()
 
 
-def test_ingestion_pipeline_idempotency_and_updates() -> None:
+def test_ingestion_pipeline_idempotency_and_embed_call_counts() -> None:
     db = create_test_session()
     embedder = MockEmbedder(dim=384)
 
@@ -78,12 +79,19 @@ def test_ingestion_pipeline_idempotency_and_updates() -> None:
     assert all_jobs[0].embedding is not None
     assert len(all_jobs[0].embedding) == 384
 
+    # Assert embed call count after initial run
+    initial_embed_calls = embedder.call_count
+    assert initial_embed_calls == 2
+
     # --- Run 2: Exact Duplicate (Idempotent Check) ---
     run2 = run_ingestion_pipeline(db, source, embedder=embedder)
     assert run2.status == "completed"
     assert run2.jobs_new == 0
     assert run2.jobs_unchanged == 2
     assert run2.jobs_updated == 0
+
+    # Assert embedder was NOT called for unchanged jobs
+    assert embedder.call_count == initial_embed_calls
 
     # Ensure no new records were added to DB
     assert db.query(Job).count() == 2
@@ -107,39 +115,72 @@ def test_ingestion_pipeline_idempotency_and_updates() -> None:
     assert run3.jobs_updated == 1
     assert run3.jobs_unchanged == 1
 
+    # Assert embedder was called exactly once for the updated job
+    assert embedder.call_count == initial_embed_calls + 1
+
     updated_job = db.query(Job).filter(Job.source_id == "job_alpha").one()
     assert updated_job.title == "Staff Python Engineer"
 
 
-def test_ingestion_pipeline_expiry() -> None:
+def test_ingestion_pipeline_expiry_scoped_to_source_and_excluded_from_search() -> None:
+    """Stale jobs are expired only for their specific source; active queries exclude expired jobs."""
     db = create_test_session()
     embedder = MockEmbedder(dim=384)
 
     past = datetime.now(UTC) - timedelta(days=45)
-    stale_job = RawJob(
-        source="dummy_source",
-        source_id="stale_gamma",
-        url="https://example.com/gamma",
-        title="Old Job",
-        company="Gamma Inc",
+
+    # Job from source A
+    job_src_a = RawJob(
+        source="source_a",
+        source_id="job_a_1",
+        url="https://example.com/a1",
+        title="Old Job Source A",
+        company="A Corp",
         location="Remote",
-        description="Ancient posting.",
+        description="Source A posting.",
         posted_at=past,
     )
-    source = DummySource([stale_job])
-    run1 = run_ingestion_pipeline(db, source, embedder=embedder)
-    assert run1.jobs_new == 1
+    # Job from source B
+    job_src_b = RawJob(
+        source="source_b",
+        source_id="job_b_1",
+        url="https://example.com/b1",
+        title="Old Job Source B",
+        company="B Corp",
+        location="Remote",
+        description="Source B posting.",
+        posted_at=past,
+    )
 
-    # Simulate time aging
-    stored_job = db.query(Job).filter(Job.source_id == "stale_gamma").one()
-    stored_job.last_seen_at = past
+    src_a = DummySource([job_src_a], name="source_a")
+    src_b = DummySource([job_src_b], name="source_b")
+
+    run_ingestion_pipeline(db, src_a, embedder=embedder)
+    run_ingestion_pipeline(db, src_b, embedder=embedder)
+
+    # Simulate aging both jobs in DB
+    db_job_a = db.query(Job).filter(Job.source_id == "job_a_1").one()
+    db_job_b = db.query(Job).filter(Job.source_id == "job_b_1").one()
+    db_job_a.last_seen_at = past
+    db_job_b.last_seen_at = past
     db.commit()
 
-    # Ingest from empty feed for this source
-    empty_source = DummySource([])
-    run2 = run_ingestion_pipeline(db, empty_source, embedder=embedder)
-    assert run2.jobs_expired == 1
+    # Run ingestion for source_a only with an empty feed
+    empty_src_a = DummySource([], name="source_a")
+    run_a = run_ingestion_pipeline(db, empty_src_a, embedder=embedder)
+    assert run_a.jobs_expired == 1
 
-    db.refresh(stored_job)
-    assert stored_job.status == "expired"
-    assert stored_job.expired_at is not None
+    db.refresh(db_job_a)
+    db.refresh(db_job_b)
+
+    # Job A is expired, but Job B remains active
+    assert db_job_a.status == "expired"
+    assert db_job_a.expired_at is not None
+    assert db_job_b.status == "active"
+    assert db_job_b.expired_at is None
+
+    # Excluded from active queries
+    active_jobs = list(db.scalars(select(Job).where(Job.status == "active")).all())
+    active_ids = [j.source_id for j in active_jobs]
+    assert "job_a_1" not in active_ids
+    assert "job_b_1" in active_ids
