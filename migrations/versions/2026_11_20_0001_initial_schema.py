@@ -88,11 +88,7 @@ def upgrade() -> None:
     op.create_index("ix_jobs_seniority", "jobs", ["seniority"])
 
     if bind.dialect.name == "postgresql":
-        op.execute(
-            sa.text(
-                "CREATE INDEX IF NOT EXISTS ix_jobs_fts ON jobs USING gin(fts);"
-            )
-        )
+        op.execute(sa.text("CREATE INDEX IF NOT EXISTS ix_jobs_fts ON jobs USING gin(fts);"))
         op.execute(
             sa.text(
                 "CREATE INDEX IF NOT EXISTS ix_jobs_embedding ON jobs USING hnsw (embedding vector_cosine_ops);"

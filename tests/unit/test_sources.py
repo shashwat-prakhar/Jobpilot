@@ -102,7 +102,9 @@ def test_hn_hiring_source_fetch_success() -> None:
 
         def mock_get(url, params=None):
             resp = MagicMock()
-            if "query=Ask" in str(params) or (params and "story,author_whoishiring" in str(params.get("tags"))):
+            if "query=Ask" in str(params) or (
+                params and "story,author_whoishiring" in str(params.get("tags"))
+            ):
                 resp.json.return_value = mock_search_thread_resp
             else:
                 resp.json.return_value = mock_comments_resp

@@ -21,9 +21,15 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON, TypeDecorator
 
+# ---------------------------------------------------------------------------
+# Test-only shims: TypeDecorators providing SQLite compatibility for fast
+# in-memory unit tests of non-vector logic.
+# Postgres 16 + pgvector is the ONLY supported runtime/production database.
+# ---------------------------------------------------------------------------
+
 
 class CompatibleStringList(TypeDecorator[list[str]]):
-    """Stores lists of strings as Postgres ARRAY or JSON on other dialects."""
+    """Stores lists of strings as Postgres ARRAY or JSON on other dialects (test-only shim)."""
 
     impl = JSON
     cache_ok = True
@@ -35,7 +41,7 @@ class CompatibleStringList(TypeDecorator[list[str]]):
 
 
 class CompatibleTSVector(TypeDecorator[Any]):
-    """Stores tsvector on Postgres or Text on other dialects for testing."""
+    """Stores tsvector on Postgres or Text on other dialects (test-only shim)."""
 
     impl = Text
     cache_ok = True
@@ -47,7 +53,7 @@ class CompatibleTSVector(TypeDecorator[Any]):
 
 
 class CompatibleJSON(TypeDecorator[Any]):
-    """Stores JSONB on Postgres or JSON on other dialects."""
+    """Stores JSONB on Postgres or JSON on other dialects (test-only shim)."""
 
     impl = JSON
     cache_ok = True
@@ -60,6 +66,7 @@ class CompatibleJSON(TypeDecorator[Any]):
 
 class Base(DeclarativeBase):
     """Base declarative class."""
+
     pass
 
 
@@ -79,8 +86,12 @@ class Job(Base):
     country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     seniority: Mapped[str] = mapped_column(String(50), default="unknown", nullable=False)
     skills: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
-    must_haves: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
-    nice_to_haves: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
+    must_haves: Mapped[list[str]] = mapped_column(
+        CompatibleStringList, default=list, nullable=False
+    )
+    nice_to_haves: Mapped[list[str]] = mapped_column(
+        CompatibleStringList, default=list, nullable=False
+    )
     salary_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
     salary_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
     salary_currency: Mapped[str | None] = mapped_column(String(10), nullable=True)
@@ -114,13 +125,21 @@ class Profile(Base):
     user_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     skills: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
     years_experience: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    target_titles: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
+    target_titles: Mapped[list[str]] = mapped_column(
+        CompatibleStringList, default=list, nullable=False
+    )
     locations: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
     remote_pref: Mapped[str] = mapped_column(String(20), default="any", nullable=False)
     min_salary: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    industries_liked: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
-    industries_disliked: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
-    must_not_have: Mapped[list[str]] = mapped_column(CompatibleStringList, default=list, nullable=False)
+    industries_liked: Mapped[list[str]] = mapped_column(
+        CompatibleStringList, default=list, nullable=False
+    )
+    industries_disliked: Mapped[list[str]] = mapped_column(
+        CompatibleStringList, default=list, nullable=False
+    )
+    must_not_have: Mapped[list[str]] = mapped_column(
+        CompatibleStringList, default=list, nullable=False
+    )
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=func.now(), onupdate=func.now(), nullable=False
@@ -171,7 +190,9 @@ class Feedback(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     user_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), nullable=False, index=True)
-    signal: Mapped[str] = mapped_column(String(20), nullable=False)  # like, dislike, applied, hidden
+    signal: Mapped[str] = mapped_column(
+        String(20), nullable=False
+    )  # like, dislike, applied, hidden
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=func.now(), nullable=False

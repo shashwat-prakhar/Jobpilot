@@ -1,4 +1,8 @@
-"""Database engine and session management for SQLAlchemy."""
+"""Database engine and session management for SQLAlchemy.
+
+Postgres 16 + pgvector is the only supported runtime database.
+Alembic is the sole source of schema migrations; tables are never auto-created on startup.
+"""
 
 from collections.abc import Generator
 
