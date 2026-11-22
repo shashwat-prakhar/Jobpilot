@@ -16,9 +16,9 @@ logger = get_logger(__name__)
 
 
 class HNHiringSource(Source):
-    """
-    Fetches job postings from the monthly Hacker News 'Ask HN: Who is hiring?' thread
-    via the public Algolia HN Search API.
+    """Fetches job postings from the monthly Hacker News 'Ask HN: Who is hiring?' thread
+
+    via the public Algolia HN Search API using date-sorted search.
     """
 
     def __init__(self, api_url: str | None = None) -> None:
@@ -29,13 +29,16 @@ class HNHiringSource(Source):
     def name(self) -> str:
         return "hn_hiring"
 
-    def _get_latest_thread_id(self, client: httpx.Client) -> int | None:
-        """Find the story ID of the most recent 'Ask HN: Who is hiring?' post."""
-        search_url = f"{self.api_url}/search"
+    def _get_latest_thread(self, client: httpx.Client) -> tuple[int, str, str] | None:
+        """Find the story ID, title, and date of the most recent 'Ask HN: Who is hiring?' thread.
+
+        Uses Algolia's search_by_date endpoint to ensure the newest chronological post is chosen.
+        """
+        search_url = f"{self.api_url}/search_by_date"
         params = {
             "query": "Ask HN: Who is hiring?",
             "tags": "story,author_whoishiring",
-            "hitsPerPage": 5,
+            "hitsPerPage": 10,
         }
         try:
             resp = client.get(search_url, params=params)
@@ -43,18 +46,20 @@ class HNHiringSource(Source):
             data = resp.json()
             hits = data.get("hits", [])
             for hit in hits:
-                title = hit.get("title", "")
-                if "who is hiring?" in title.lower():
+                title = str(hit.get("title") or "").strip()
+                # Must start with 'Ask HN: Who is hiring?'
+                if title.lower().startswith("ask hn: who is hiring"):
                     story_id = hit.get("objectID")
+                    created_at = str(hit.get("created_at") or "")
                     if story_id:
-                        return int(story_id)
+                        return int(story_id), title, created_at
         except Exception as exc:
             logger.error("hn_search_thread_failed", error=str(exc))
         return None
 
     def fetch(self, limit: int | None = None) -> Iterable[RawJob]:
-        """
-        Fetch top-level comments representing job openings from the latest thread.
+        """Fetch top-level comments representing job openings from the latest thread.
+
         Treats all retrieved fields strictly as untrusted data.
         """
         headers = {
@@ -64,12 +69,19 @@ class HNHiringSource(Source):
 
         try:
             with httpx.Client(timeout=30.0, headers=headers, follow_redirects=True) as client:
-                story_id = self._get_latest_thread_id(client)
-                if not story_id:
+                latest = self._get_latest_thread(client)
+                if not latest:
                     logger.warning("hn_hiring_no_thread_found")
                     return
 
-                logger.info("hn_hiring_thread_found", story_id=story_id)
+                story_id, thread_title, thread_date = latest
+                logger.info(
+                    "hn_hiring_thread_selected",
+                    story_id=story_id,
+                    title=thread_title,
+                    date=thread_date,
+                )
+
                 # Query comments for this specific story
                 comments_url = f"{self.api_url}/search"
                 page = 0
@@ -148,4 +160,3 @@ class HNHiringSource(Source):
 
         except Exception as exc:
             logger.error("hn_hiring_fetch_failed", error=str(exc))
-            return
