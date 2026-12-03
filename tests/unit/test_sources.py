@@ -203,3 +203,52 @@ def test_hn_hiring_source_selects_newest_thread_by_date(capsys: pytest.CaptureFi
         out = capsys.readouterr().out
         assert "hn_hiring_thread_selected" in out
         assert "Ask HN: Who is hiring? (November 2026)" in out
+
+
+def test_hn_hiring_extracts_first_paragraph_and_bounds_lengths() -> None:
+    """Header fields are parsed from the first paragraph before <p> body text and bounded to <=255 chars."""
+    source = HNHiringSource()
+    long_body = "We are building large-scale distributed infrastructure. " * 20
+    mock_thread = {
+        "hits": [
+            {
+                "objectID": "50716606",
+                "title": "Ask HN: Who is hiring? (December 2026)",
+                "created_at": "2026-12-01T16:01:40Z",
+            }
+        ]
+    }
+    mock_comments = {
+        "nbPages": 1,
+        "hits": [
+            {
+                "objectID": "50737644",
+                "parent_id": 50716606,
+                "comment_text": (
+                    f"NX1 Capital | AI Engineer | On-site (NYC) Full-time<p>{long_body}</p>"
+                ),
+                "created_at_i": 1796251685,
+                "author": "nx1",
+            }
+        ],
+    }
+
+    with patch("httpx.Client") as mock_client_cls:
+        mock_client = MagicMock()
+
+        def mock_get(url, params=None):
+            r = MagicMock()
+            r.json.return_value = mock_thread if "search_by_date" in url else mock_comments
+            r.raise_for_status.return_value = None
+            return r
+
+        mock_client.get.side_effect = mock_get
+        mock_client_cls.return_value.__enter__.return_value = mock_client
+
+        jobs = list(source.fetch())
+        assert len(jobs) == 1
+        assert jobs[0].company == "NX1 Capital"
+        assert jobs[0].title == "AI Engineer"
+        assert jobs[0].location == "On-site (NYC) Full-time"
+        assert len(jobs[0].location) <= 255
+        assert len(jobs[0].description) > 500

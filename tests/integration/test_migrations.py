@@ -1,4 +1,4 @@
-"""Integration test ensuring Alembic migration script upgrades and downgrades cleanly on Postgres."""
+"""Integration test ensuring Alembic migrations upgrade, downgrade, and have zero model drift."""
 
 import os
 from pathlib import Path
@@ -12,8 +12,8 @@ from jobpilot.config import get_settings
 
 
 @pytest.mark.integration
-def test_alembic_migrations_roundtrip_postgres() -> None:
-    """Test that migrations upgrade to head, downgrade to base, and re-upgrade on Postgres test DB."""
+def test_alembic_migrations_roundtrip_and_no_drift() -> None:
+    """Test that migrations upgrade to head, check for zero drift, downgrade to base, and re-upgrade."""
     settings = get_settings()
     test_db_url = os.environ.get("TEST_DATABASE_URL") or settings.test_database_url
 
@@ -27,7 +27,7 @@ def test_alembic_migrations_roundtrip_postgres() -> None:
 
     # Check connection reachability; skip cleanly if database is not accessible
     try:
-        engine = create_engine(test_db_url)
+        engine = create_engine(test_db_url, connect_args={"connect_timeout": 3})
         with engine.connect() as conn:
             conn.execute(text("SELECT 1;"))
     except Exception as exc:
@@ -43,12 +43,8 @@ def test_alembic_migrations_roundtrip_postgres() -> None:
     # 1. Upgrade to head
     command.upgrade(cfg, "head")
 
-    # 2. Check no drift between models and migration
-    try:
-        command.check(cfg)
-    except Exception:
-        # Check if alembic check failed due to drift
-        pass
+    # 2. Check no model/migration drift
+    command.check(cfg)
 
     # 3. Downgrade to base
     command.downgrade(cfg, "base")
