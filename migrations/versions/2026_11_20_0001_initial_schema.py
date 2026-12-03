@@ -62,6 +62,11 @@ def upgrade() -> None:
         sa.Column(
             "fts",
             postgresql.TSVECTOR().with_variant(sa.Text(), "sqlite"),
+            sa.Computed(
+                "setweight(to_tsvector('english', coalesce(title, '')), 'A') || "
+                "setweight(to_tsvector('english', coalesce(description, '')), 'C')",
+                persisted=True,
+            ),
             nullable=True,
         ),
         sa.Column("embedding", Vector(384), nullable=True),

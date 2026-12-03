@@ -82,19 +82,24 @@ def run_ingestion_pipeline(
                 # 5. Embedding representation: title + skills + first 1500 chars of description
                 skills_str = ", ".join(extracted.skills)
                 embed_text = f"{clean_title}. Skills: {skills_str}. {clean_desc[:1500]}"
-                vector = embedder.embed_query(embed_text)
+                vector = embedder.embed_texts([embed_text])[0]
 
                 # 6. Upsert
+                country = extracted.country[:100] if extracted.country else None
+                salary_currency = extracted.salary_currency or raw.salary_currency
+                if salary_currency:
+                    salary_currency = salary_currency[:10]
+
                 job_in = JobCreate(
-                    source=raw.source,
-                    source_id=raw.source_id,
+                    source=raw.source[:50],
+                    source_id=raw.source_id[:255],
                     url=clean_url,
-                    title=clean_title,
-                    company=clean_company,
-                    location=strip_html(raw.location),
+                    title=clean_title[:255],
+                    company=clean_company[:255],
+                    location=strip_html(raw.location)[:255],
                     is_remote=extracted.is_remote,
-                    country=extracted.country,
-                    seniority=extracted.seniority,
+                    country=country,
+                    seniority=extracted.seniority[:50],
                     skills=extracted.skills,
                     must_haves=extracted.must_haves,
                     nice_to_haves=extracted.nice_to_haves,
@@ -104,7 +109,7 @@ def run_ingestion_pipeline(
                     salary_max=extracted.salary_max
                     if extracted.salary_max is not None
                     else raw.salary_max,
-                    salary_currency=extracted.salary_currency or raw.salary_currency,
+                    salary_currency=salary_currency,
                     description=clean_desc,
                     content_hash=content_hash,
                     embedding=vector,
@@ -121,6 +126,7 @@ def run_ingestion_pipeline(
                     jobs_unchanged += 1
 
             except Exception as item_err:
+                db.rollback()
                 logger.error(
                     "job_processing_failed",
                     source=raw.source,
@@ -157,6 +163,7 @@ def run_ingestion_pipeline(
         return completed_run
 
     except Exception as run_err:
+        db.rollback()
         logger.error("ingestion_run_fatal_error", source=source.name, error=str(run_err))
         return finish_ingestion_run(
             db=db,

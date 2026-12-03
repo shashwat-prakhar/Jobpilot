@@ -7,6 +7,7 @@ from typing import Any
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
+    Computed,
     DateTime,
     Float,
     ForeignKey,
@@ -18,14 +19,21 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON, TypeDecorator
 
 # ---------------------------------------------------------------------------
-# Test-only shims: TypeDecorators providing SQLite compatibility for fast
-# in-memory unit tests of non-vector logic.
+# Test-only shims: TypeDecorators and DDL compilers providing SQLite
+# compatibility for fast in-memory unit tests of non-vector logic.
 # Postgres 16 + pgvector is the ONLY supported runtime/production database.
 # ---------------------------------------------------------------------------
+
+
+@compiles(Computed, "sqlite")
+def _compile_computed_sqlite(element: Computed, compiler: Any, **kw: Any) -> str:
+    """Omit Postgres-specific GENERATED ALWAYS AS expressions in SQLite unit tests."""
+    return ""
 
 
 class CompatibleStringList(TypeDecorator[list[str]]):
@@ -97,7 +105,15 @@ class Job(Base):
     salary_currency: Mapped[str | None] = mapped_column(String(10), nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    fts: Mapped[Any | None] = mapped_column(CompatibleTSVector, nullable=True)
+    fts: Mapped[Any | None] = mapped_column(
+        CompatibleTSVector,
+        Computed(
+            "setweight(to_tsvector('english', coalesce(title, '')), 'A') || "
+            "setweight(to_tsvector('english', coalesce(description, '')), 'C')",
+            persisted=True,
+        ),
+        nullable=True,
+    )
     embedding: Mapped[list[float] | None] = mapped_column(Vector(384), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
     posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -114,6 +130,13 @@ class Job(Base):
         Index("ix_jobs_status", "status"),
         Index("ix_jobs_is_remote", "is_remote"),
         Index("ix_jobs_seniority", "seniority"),
+        Index("ix_jobs_fts", "fts", postgresql_using="gin"),
+        Index(
+            "ix_jobs_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
     )
 
 

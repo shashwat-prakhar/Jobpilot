@@ -117,15 +117,23 @@ class HNHiringSource(Source):
                             # Skip low-content noise/meta comments
                             continue
 
-                        # Extract metadata heuristics from the first line
-                        lines = [ln.strip() for ln in clean_text.splitlines() if ln.strip()]
-                        first_line = lines[0] if lines else ""
+                        # Extract metadata heuristics from the first HTML paragraph/line
+                        # (before strip_html collapses <p>/<br>/newlines into spaces)
+                        html_lines = [
+                            strip_html(seg)
+                            for seg in re.split(
+                                r"(?:<p\b[^>]*>|</p>|<br\s*/?>|\r?\n)", raw_html, flags=re.I
+                            )
+                        ]
+                        first_line = next((ln for ln in html_lines if ln), "")
 
                         # First line on HN hiring typically formatted: "Company | Title | Location | Remote"
                         parts = [p.strip() for p in re.split(r"[|;•]", first_line) if p.strip()]
-                        company = parts[0] if parts else "HN Hiring Company"
-                        title = parts[1] if len(parts) > 1 else "Software Engineer"
-                        location = parts[2] if len(parts) > 2 else "Remote / See description"
+                        company = (parts[0] if parts else "HN Hiring Company")[:255]
+                        title = (parts[1] if len(parts) > 1 else "Software Engineer")[:255]
+                        location = (parts[2] if len(parts) > 2 else "Remote / See description")[
+                            :255
+                        ]
 
                         created_at = datetime.now(UTC)
                         created_at_i = hit.get("created_at_i")

@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import time
 
 from jobpilot.db.session import SessionLocal
 from jobpilot.ingestion.pipeline import run_ingestion_pipeline
@@ -58,6 +59,7 @@ def main(args: list[str] | None = None) -> int:
         logger.error("unknown_source", source=parsed.source)
         return 1
 
+    start_time = time.perf_counter()
     with SessionLocal() as db:
         run_record = run_ingestion_pipeline(
             db=db,
@@ -65,6 +67,7 @@ def main(args: list[str] | None = None) -> int:
             limit=parsed.limit,
             use_mock_embedder=parsed.mock_embedder,
         )
+    duration_s = round(time.perf_counter() - start_time, 2)
 
     logger.info(
         "ingestion_run_completed",
@@ -74,6 +77,15 @@ def main(args: list[str] | None = None) -> int:
         unchanged=run_record.jobs_unchanged,
         expired=run_record.jobs_expired,
         failed=run_record.jobs_failed,
+        tokens_used=run_record.tokens_used,
+        duration_s=duration_s,
+    )
+    print(
+        f"Ingestion summary ({parsed.source}): status={run_record.status} | "
+        f"new={run_record.jobs_new} updated={run_record.jobs_updated} "
+        f"unchanged={run_record.jobs_unchanged} expired={run_record.jobs_expired} "
+        f"failed={run_record.jobs_failed} | tokens_used={run_record.tokens_used} | "
+        f"duration={duration_s:.2f}s"
     )
     return 0 if run_record.status == "completed" else 1
 
